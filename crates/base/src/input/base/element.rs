@@ -900,7 +900,7 @@ pub(super) struct OverviewRulerRows {
 struct OverviewRulerKey {
     decorations: u64,
     document: u64,
-    /// The display map's rows version: rows move in place while a wrap width change is
+    /// The display map's version, spacers included: rows move in place while a wrap width change is
     /// wrapped over frames, with the totals and the width unchanged.
     rows_version: usize,
     wrap_rows: usize,
@@ -917,7 +917,7 @@ impl OverviewRulerKey {
     ) -> bool {
         self.decorations == state.extras.overview_ruler_revision()
             && self.document == state.document_revision
-            && self.rows_version == state.display_map.rows_version()
+            && self.rows_version == state.display_map.version()
             && self.wrap_rows == state.display_map.wrap_row_count()
             && self.display_rows == state.display_map.display_row_count()
             && self.wrap_width == snapshot.wrap_width
@@ -974,7 +974,7 @@ fn layout_overview_ruler<M: InputModeKind>(
             key: Some(OverviewRulerKey {
                 decorations: state.extras.overview_ruler_revision(),
                 document: state.document_revision,
-                rows_version: state.display_map.rows_version(),
+                rows_version: state.display_map.version(),
                 wrap_rows: state.display_map.wrap_row_count(),
                 display_rows: state.display_map.display_row_count(),
                 wrap_width: snapshot.wrap_width,
@@ -10142,6 +10142,31 @@ mod tests {
             let wide = layout_overview_ruler(state, &snapshot, px(21.));
             assert_eq!(wide[0].bounds.left(), layout.bounds.right() - px(21.));
             assert_eq!(wide[0].bounds.size.width, px(7.));
+        });
+    }
+
+    #[gpui::test]
+    fn overview_ruler_marks_follow_a_spacer_that_moves(cx: &mut TestAppContext) {
+        let (editor, window, held) =
+            spaced_editor(cx, false, vec![crate::input::Spacer::below(0, 1)]);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            editor.update(cx, |state, cx| {
+                let start = state.text().line_start_offset(2);
+                state.create_overview_ruler_decorations_collection(
+                    vec![OverviewRulerDecoration::new(start..start + 1)],
+                    cx,
+                );
+            });
+            window.draw(cx).clear(cx);
+            let marked_row =
+                |state: &EditorState| state.overview_ruler_rows.borrow().rows[0].2.start;
+            assert_eq!(marked_row(editor.read(cx)), 3);
+
+            *held.spacers.borrow_mut() = vec![crate::input::Spacer::below(3, 1)];
+            editor.update(cx, |state, cx| state.refresh_spacers(cx));
+            window.draw(cx).clear(cx);
+            assert_eq!(marked_row(editor.read(cx)), 2);
         });
     }
 
